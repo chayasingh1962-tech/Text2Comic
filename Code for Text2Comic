@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Imagica - AI Image Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .gradient-text {
+            background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .loader {
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top: 3px solid #38bdf8;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .image-container {
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border-radius: 12px;
+            position: relative;
+        }
+
+        .image-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.3s ease;
+        }
+
+        .image-container:hover img {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+    <div class="max-w-4xl mx-auto space-y-8">
+        <!-- Header -->
+        <header class="text-center space-y-2">
+            <h1 class="text-4xl md:text-5xl font-bold gradient-text">Imagica</h1>
+            <p class="text-slate-400">Transform your words into stunning visual art</p>
+        </header>
+
+        <!-- Main UI -->
+        <main class="glass rounded-2xl p-6 space-y-6">
+            <div class="space-y-4">
+                <label for="prompt" class="block text-sm font-medium text-slate-300">Enter your prompt</label>
+                <div class="relative">
+                    <textarea 
+                        id="prompt" 
+                        rows="3" 
+                        class="w-full bg-slate-900/50 border border-slate-700 rounded-xl p-4 text-white focus:ring-2 focus:ring-sky-500 focus:border-transparent outline-none transition-all resize-none"
+                        placeholder="A futuristic city with neon lights and flying cars, digital art style..."
+                    ></textarea>
+                </div>
+                
+                <button 
+                    id="generate-btn"
+                    class="w-full bg-sky-600 hover:bg-sky-500 text-white font-semibold py-4 rounded-xl transition-all flex items-center justify-center gap-2 group shadow-lg shadow-sky-900/20"
+                >
+                    <span id="btn-text">Generate Image</span>
+                    <div id="btn-loader" class="loader hidden"></div>
+                </button>
+            </div>
+
+            <!-- Result Area -->
+            <div id="result-container" class="hidden space-y-4 pt-4 border-t border-slate-700/50">
+                <div class="image-container glass">
+                    <img id="generated-image" src="" alt="AI Generated Artwork">
+                </div>
+                <div class="flex gap-4">
+                    <button id="download-btn" class="flex-1 bg-slate-800 hover:bg-slate-700 py-3 rounded-lg text-sm font-medium transition-colors">
+                        Download Image
+                    </button>
+                    <button id="copy-btn" class="flex-1 bg-slate-800 hover:bg-slate-700 py-3 rounded-lg text-sm font-medium transition-colors">
+                        Copy Link
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Error Message -->
+            <div id="error-message" class="hidden p-4 bg-red-900/30 border border-red-500/50 text-red-200 rounded-lg text-sm">
+            </div>
+        </main>
+
+        <!-- Info Footer -->
+        <footer class="text-center text-slate-500 text-xs">
+            Powered by Imagen-4.0 • Create something extraordinary
+        </footer>
+    </div>
+
+    <script>
+        const apiKey = ""; // Managed by environment
+        const promptInput = document.getElementById('prompt');
+        const generateBtn = document.getElementById('generate-btn');
+        const btnText = document.getElementById('btn-text');
+        const btnLoader = document.getElementById('btn-loader');
+        const resultContainer = document.getElementById('result-container');
+        const generatedImage = document.getElementById('generated-image');
+        const errorMessage = document.getElementById('error-message');
+        const downloadBtn = document.getElementById('download-btn');
+        const copyBtn = document.getElementById('copy-btn');
+
+        async function generateImage(prompt, retryCount = 0) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+            
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        instances: [{ prompt: prompt }],
+                        parameters: { sampleCount: 1 }
+                    })
+                });
+
+                if (!response.ok) {
+                    if (response.status === 429 && retryCount < 5) {
+                        const delay = Math.pow(2, retryCount) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        return generateImage(prompt, retryCount + 1);
+                    }
+                    throw new Error('Failed to generate image. Please try again.');
+                }
+
+                const data = await response.json();
+                if (data.predictions && data.predictions[0].bytesBase64Encoded) {
+                    return `data:image/png;base64,${data.predictions[0].bytesBase64Encoded}`;
+                } else {
+                    throw new Error('No image data received.');
+                }
+            } catch (error) {
+                if (retryCount >= 5) throw error;
+                throw error;
+            }
+        }
+
+        generateBtn.addEventListener('click', async () => {
+            const prompt = promptInput.value.trim();
+            if (!prompt) return;
+
+            // Reset UI
+            errorMessage.classList.add('hidden');
+            generateBtn.disabled = true;
+            btnText.textContent = 'Creating...';
+            btnLoader.classList.remove('hidden');
+
+            try {
+                const imageUrl = await generateImage(prompt);
+                generatedImage.src = imageUrl;
+                resultContainer.classList.remove('hidden');
+                resultContainer.scrollIntoView({ behavior: 'smooth' });
+            } catch (error) {
+                errorMessage.textContent = error.message;
+                errorMessage.classList.remove('hidden');
+            } finally {
+                generateBtn.disabled = false;
+                btnText.textContent = 'Generate Image';
+                btnLoader.classList.add('hidden');
+            }
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.href = generatedImage.src;
+            link.download = `imagica-${Date.now()}.png`;
+            link.click();
+        });
+
+        copyBtn.addEventListener('click', () => {
+            const textArea = document.createElement("textarea");
+            textArea.value = generatedImage.src;
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                const originalText = copyBtn.textContent;
+                copyBtn.textContent = 'Copied!';
+                setTimeout(() => copyBtn.textContent = originalText, 2000);
+            } catch (err) {
+                console.error('Copy failed');
+            }
+            document.body.removeChild(textArea);
+        });
+    </script>
+</body>
+</html>
